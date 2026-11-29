@@ -16,10 +16,6 @@ pub struct Timeline {
   /// rise, which is what the search is made over.
   priv stops : FixedArray[Int64]
   priv length_frames : Int64
-  /// The place in `shots` of the child with this index in the document.
-  /// A window on a trimmed track adds black that no child accounts for,
-  /// so a shot's place and its child's index are not always the same.
-  priv at_child : Map[Int32, Int32]
 }
 
 ///|
@@ -97,21 +93,30 @@ fn Timeline::of(placed : Array[(Shot, Int32)]) -> Timeline raise ReconformError 
       why: shapes[i].2,
     },
   )
-  let at_child : Map[Int32, Int32] = Map([])
-  for i, shot in located {
-    if shot.clip >= 0 {
-      at_child[shot.clip] = i
-    }
-  }
-  { shots: located, stops: row.stops, length_frames: cursor, at_child }
+  { shots: located, stops: row.stops, length_frames: cursor }
 }
 
 ///|
-/// The shot that came from the document child with this index.
+/// The shot that came from the document child with this index. Children
+/// keep their order, so the indices in `shots` only rise; black a window
+/// added is -1 and lies at the two ends. A search by halves finds it.
 fn Timeline::shot_of_child(self : Timeline, clip : Int32) -> LocatedShot? {
-  match self.at_child.get(clip) {
-    Some(i) => self.shots.get(i)
-    None => None
+  if clip < 0 {
+    return None
+  }
+  let mut lo = 0
+  let mut hi = self.shots.length()
+  while lo < hi {
+    let mid = (lo + hi) / 2
+    if self.shots[mid].clip < clip {
+      lo = mid + 1
+    } else {
+      hi = mid
+    }
+  }
+  match self.shots.get(lo) {
+    Some(shot) if shot.clip == clip => Some(shot)
+    _ => None
   }
 }
 
