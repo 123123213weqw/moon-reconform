@@ -141,11 +141,18 @@ def spans(document, index):
     for child, item in enumerate(track(document, index)["children"]):
         outer = item.get("source_range")  # a transition has none
         kind = item["OTIO_SCHEMA"]
+        # A shot turned off keeps its place and its length, and shows
+        # nothing; a gap has nothing to show either way.
+        off = item.get("enabled") is False and kind != "Gap.1"
         if kind == "Transition.1":  # lies between two clips, as long as its two offsets
             length = int(item["in_offset"]["value"]) + int(item["out_offset"]["value"])
             result.append((child, at, at + length, None, None))
         elif kind in ("Gap.1", "Stack.1"):  # black, or a sequence nested as a clip
             length = int(outer["duration"]["value"])
+            result.append((child, at, at + length, None, None))
+        elif off:  # the shot keeps its time; its media is never read
+            inner = outer or reference_of(item)["available_range"]
+            length = int(inner["duration"]["value"])
             result.append((child, at, at + length, None, None))
         else:
             if has_footage(item):
@@ -167,7 +174,9 @@ def unplaceable(document, index):
     found = {}
     for child, item in enumerate(track(document, index)["children"]):
         kind = item["OTIO_SCHEMA"]
-        if kind == "Transition.1":
+        if item.get("enabled") is False and kind != "Gap.1":
+            found[child] = "disabled"
+        elif kind == "Transition.1":
             found[child] = "transition"
         elif kind == "Stack.1":
             found[child] = "nested"
@@ -1358,6 +1367,50 @@ def verify_corners(directory, otio):
         invoke("plan", files(directory, one, bad, single), error)
     checked.append("children that hold no footage")
 
+    # A shot the cut turns off keeps its place and its length, shows
+    # nothing, and is never a target. A selected track that is turned off
+    # is still not a cut to review.
+    def switched_off(item):
+        return dict(item, enabled=False)
+
+    # A[0,4) shown | A[8,12) turned off | A[4,8) shown
+    turned = timeline([clip(a, 0, 4, 24), switched_off(clip(a, 8, 4, 24)), clip(a, 4, 4, 24)])
+    asked = request(0, 0, [("shown", 0, 4), ("off", 4, 8), ("after", 8, 12)])
+    report = invoke("plan", files(directory, turned, one, asked))
+    verify_report(turned, one, asked, report)
+    assert {note["id"]: [piece["status"] for piece in note["pieces"]]
+            for note in report["notes"]} == {
+        "shown": ["unique"], "off": ["disabled"], "after": ["deleted"]}, report["notes"]
+    assert report["held"] == ["off", "after"]
+    assert report["notes"][1]["pieces"][0]["media"] is None
+    assert [(note["id"], note["source"]) for note in report["carry"]] == [
+        ("after#0", dict(start=4, stop=8))]
+    # The export hands the turned-off shot back exactly as it was.
+    later = timeline([switched_off(clip(a, 0, 4, 24)), clip(a, 4, 4, 24)])
+    asked = request(0, 0, [("after", 8, 12)])
+    paths = files(directory, turned, later, asked)
+    report = invoke("plan", paths)
+    verify_report(turned, later, asked, report)
+    assert [piece["status"] for piece in report["notes"][0]["pieces"]] == ["unique"]
+    output = directory / "turned-off.otio"
+    assert invoke("apply", [*paths, output]) == report
+    verify_export(later, asked, report, output, otio)
+    exported = json.loads(output.read_text())
+    assert exported["tracks"]["children"][0]["children"][0] == (
+        later["tracks"]["children"][0]["children"][0])
+    # A transition turned off keeps its two frames and covers nothing.
+    dark = timeline([switched_off(dissolve(1, 1))])
+    over = request(0, 0, [("t", 0, 2)])
+    report = invoke("plan", files(directory, dark, dark, over))
+    verify_report(dark, dark, over, report)
+    assert [piece["status"] for piece in report["notes"][0]["pieces"]] == ["disabled"]
+    # A track that is itself turned off is not a cut to review.
+    muted = timeline([clip(a, 0, 4, 24)])
+    track(muted, 0)["enabled"] = False
+    invoke("plan", files(directory, muted, one, single),
+           "selected track: expected an enabled OTIO item")
+    checked.append("shots the cut turns off")
+
     # A clip without a source range uses as much of its media as there is.
     whole = timeline([dict(clip(a, 0, 4, 24), source_range=None)])
     assert whole["tracks"]["children"][0]["children"][0]["source_range"] is None
@@ -1439,7 +1492,7 @@ def verify_corners(directory, otio):
 
 # The OpenTimelineIO project's own sample files, at one commit and by hash.
 # They are what other tools really write: an export from Premiere, clips
-# with no media, transitions, nested sequences, effects, muted tracks, a
+# with no media, transitions, nested sequences, effects, shots turned off, a
 # trimmed track, and numbers outside the JSON standard.
 SAMPLE_PIN = "f38b2cb6c9d22b91a82c129d5551d41910a3a1db"
 SAMPLES = {
@@ -1458,7 +1511,6 @@ SAMPLES = {
     "transition_test.otio": "fe2a88668728386c1083cb964196e8966a5cc2062cfc022c7548fb43f21691da",
 }
 EFFECTS = "effects and retiming are outside the supported format"
-MUTED = "expected an enabled OTIO item"
 TRIMMED = "source_range trims a containing track or stack"
 MIXED = "RationalTime rate 15.0 differs from the request's 30 fps"
 READ = "read"
@@ -1472,10 +1524,12 @@ EXPECTED_SAMPLES = {
     "big_int.otio": (24, {0: (24, dict(unique=9))}),
     "clip_example.otio": (24, {0: (22, dict(gap=8, transition=2, offline=1))}),
     "effects.otio": (24, {
-        0: EFFECTS, 1: EFFECTS, 2: MUTED, 3: MUTED, 4: EFFECTS,
+        0: EFFECTS, 1: EFFECTS, 2: (1125, dict(disabled=6, gap=3)),
+        3: (1125, dict(disabled=6, gap=3)), 4: EFFECTS,
         5: (1125, dict(gap=9)), 6: (1125, dict(gap=9)), 7: (1125, dict(gap=9)),
-        8: (1125, dict(gap=9)), 9: EFFECTS, 10: MUTED, 11: (1125, dict(gap=9)),
-        12: EFFECTS, 13: MUTED, 14: EFFECTS, 15: EFFECTS, 16: MUTED, 17: EFFECTS, 18: EFFECTS}),
+        8: (1125, dict(gap=9)), 9: EFFECTS, 10: EFFECTS, 11: (1125, dict(gap=9)),
+        12: EFFECTS, 13: (1125, dict(disabled=7, gap=2)), 14: EFFECTS,
+        15: EFFECTS, 16: (1125, dict(disabled=7, gap=2)), 17: EFFECTS, 18: EFFECTS}),
     "generator_reference_test.otio": (24, {0: "expected Track.1"}),
     "multiple_track.otio": (24, {0: (19, dict(unique=10, gap=2)), 1: (16, dict(gap=6, unique=5)),
                                  2: TRIMMED}),

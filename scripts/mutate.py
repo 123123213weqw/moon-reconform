@@ -94,6 +94,13 @@ FAULTS = [
           Edit(MODEL, "Some(Transition) => TransitionPiece", "Some(Transition) => GapPiece")),
     Fault("a nested sequence is reported as black",
           Edit(MODEL, "Some(Nested) => NestedPiece", "Some(Nested) => GapPiece")),
+    Fault("a shot the cut turns off is reported as black",
+          Edit(MODEL, "Some(Disabled) => DisabledPiece", "Some(Disabled) => GapPiece")),
+    Fault("a shot the cut turns off is read as footage",
+          Edit(OTIO, "      Some(False) => false\n", "      Some(False) => true\n")),
+    Fault("a shot the cut turns off is refused",
+          Edit(OTIO, "    if enabled {\n      reject_effects(child, context)\n    }",
+               "    reject_effects(child, context)")),
     # The index and the timeline.
     Fault("a shot with one frame inside is not a candidate",
           Edit(INDEX, "    if span.stop > target.start {", "    if span.stop - 1 > target.start {")),

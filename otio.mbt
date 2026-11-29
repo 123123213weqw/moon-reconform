@@ -273,7 +273,16 @@ pub fn read_otio(
     let context = "track child " + i.to_string()
     let child = object(value, context)
     let schema = field_string(child, "OTIO_SCHEMA", context)
-    reject_effects(child, context)
+    // A cut can turn a shot off without taking it out: the frames stay in
+    // the track and nothing is shown on them. Such a shot takes up its
+    // time, but its footage is not a note's and its effects retime nothing.
+    let enabled = match child.get("enabled") {
+      Some(False) => false
+      _ => true
+    }
+    if enabled {
+      reject_effects(child, context)
+    }
     let shot = match schema {
       "Clip.1" | "Clip.2" => {
         let media = media_value(child, schema, context)
@@ -287,7 +296,30 @@ pub fn read_otio(
               context + ".media_reference",
             )
         }
-        if found != "ExternalReference.1" {
+        if !enabled {
+          let range = match required(child, "source_range", context) {
+            Null =>
+              if found == "ExternalReference.1" {
+                required(
+                  object(media, context + ".media_reference"),
+                  "available_range",
+                  context + ".media_reference",
+                )
+              } else {
+                raise Invalid(
+                  context +
+                  ": a clip with no media of its own (" +
+                  found +
+                  ") has to say how long it is with a source_range",
+                )
+              }
+            range => range
+          }
+          Unplaceable(
+            Disabled,
+            source_range(range, fps, context + ".source_range").length(),
+          )
+        } else if found != "ExternalReference.1" {
           // Media with no location of its own, or none at all: missing,
           // embedded, or made by the application. The clip takes up time,
           // and a note on it is held until the media is linked, but there
@@ -346,7 +378,7 @@ pub fn read_otio(
         if length == 0L {
           raise Invalid(context + ": a transition has to last at least one frame")
         }
-        Unplaceable(Transition, length)
+        Unplaceable(if enabled { Transition } else { Disabled }, length)
       }
       // A sequence nested as a clip lasts what its source range says.
       "Stack.1" =>
@@ -358,7 +390,7 @@ pub fn read_otio(
             )
           range =>
             Unplaceable(
-              Nested,
+              if enabled { Nested } else { Disabled },
               source_range(range, fps, context + ".source_range").length(),
             )
         }

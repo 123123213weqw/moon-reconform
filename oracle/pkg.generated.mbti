@@ -123,6 +123,7 @@ pub(all) struct Child {
   length : Int32
   media : Int32
   entering : Int32
+  disabled : Int32
 }
 
 #derive(Eq, @debug.Debug)

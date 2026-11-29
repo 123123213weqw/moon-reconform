@@ -537,3 +537,59 @@ test "a track that lists no markers is left as it came when nothing transfers" {
   assert_eq(markers_on(track_of_document(made, 0)).length(), 1)
   assert_eq(exported(bare, 0, @tool.resolve(kept, []), slots(bare, 0)), made)
 }
+
+///|
+/// A shot the cut turns off is read, reported as disabled, and left alone:
+/// it keeps the time it takes up, but it is not footage a note can take.
+test "a shot turned off keeps its place and holds no footage" {
+  let x = "file:///shoot/X.mov"
+  let dark = child_of(Child::{
+    kind: 1,
+    start: 0,
+    length: 4,
+    media: 0,
+    entering: 0,
+    disabled: 1,
+  }).unwrap()
+  let old = sequence(plain_track([footage_clip(x, 0L, 4L), dark]), None)
+  let fresh = sequence(plain_track([footage_clip(x, 0L, 4L)]), None)
+  let before_slots = slots(old, 0)
+  assert_eq(before_slots[1].why, Some("disabled"))
+  assert_eq(duration_of(before_slots), 8L)
+  let before = @tool.read_otio(old, track_index=0, fps=@tool.Rate::whole(24))
+  assert_eq(before.duration(), 8L)
+  let after = @tool.read_otio(fresh, track_index=0, fps=@tool.Rate::whole(24))
+  let notes : Array[@tool.Note] = [
+    @tool.Note::{
+      id: "n",
+      text: "across the turned-off shot",
+      range: { start: 0L, stop: 8L },
+      media: None,
+      origin: None,
+    },
+  ]
+  let reports = @tool.plan(before, after, notes)
+  assert_eq(reports[0].pieces.map(piece => piece.kind), [
+    @tool.Unique, @tool.DisabledPiece,
+  ])
+  let resolution = @tool.resolve(reports, [])
+  assert_eq(resolution.transfers.length(), 0)
+  assert_eq(resolution.held, ["n"])
+  assert_eq(@tool.carried(reports, resolution).map(note => note.id), [
+    "n#0",
+  ])
+  let shown = @tool.report_json(before, after, reports, resolution).stringify()
+  assert_true(shown.contains("\"status\":\"disabled\""))
+  let written = @tool.with_markers(
+    fresh,
+    track_index=0,
+    fps=@tool.Rate::whole(24),
+    resolution,
+  )
+  if written != fresh {
+    fail("the export changed a cut nothing transferred onto")
+  }
+  // The oracle lays the same shot out and holds the same annotation.
+  let laid = planned(slots(old, 0), slots(fresh, 0), notes[0])
+  assert_eq(laid, reports[0].pieces)
+}

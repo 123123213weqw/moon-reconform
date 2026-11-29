@@ -18,6 +18,10 @@ pub(all) enum Unplaceable {
   Transition
   /// A sequence nested into the track as one clip.
   Nested
+  /// A shot the cut turns off. Its frames still take up time on the
+  /// track, but nothing is shown there, so a note on them has nowhere to
+  /// go until the shot is turned on again.
+  Disabled
 }
 
 ///|
@@ -56,8 +60,8 @@ pub(all) struct Placement {
 
 ///|
 /// What became of one piece of an annotation. `GapPiece`, `OfflinePiece`,
-/// `TransitionPiece` and `NestedPiece` have no footage and no candidates,
-/// so an annotation with such a piece is held.
+/// `TransitionPiece`, `NestedPiece` and `DisabledPiece` have no footage and
+/// no candidates, so an annotation with such a piece is held.
 #derive(Eq, Debug)
 pub(all) enum PieceKind {
   Unique
@@ -67,6 +71,7 @@ pub(all) enum PieceKind {
   OfflinePiece
   TransitionPiece
   NestedPiece
+  DisabledPiece
 }
 
 ///|
@@ -76,6 +81,7 @@ fn piece_kind(why : Unplaceable?) -> PieceKind {
     Some(Offline) => OfflinePiece
     Some(Transition) => TransitionPiece
     Some(Nested) => NestedPiece
+    Some(Disabled) => DisabledPiece
   }
 }
 

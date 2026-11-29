@@ -27,6 +27,16 @@ fn first_of(range : Json) -> Int64 {
 }
 
 ///|
+/// Whether a child of a track is turned off. A gap has nothing to show
+/// either way, so only a shot with content can be disabled.
+fn is_turned_off(item : Json) -> Bool {
+  match item {
+    Object(fields) => fields.get("enabled") is Some(False)
+    _ => false
+  }
+}
+
+///|
 /// Read a track straight from its document. Nothing is validated: the
 /// documents are ones the generator built or the tool wrote, and the point
 /// is to reach their layout by the shortest way there is, not by the tool's.
@@ -36,6 +46,9 @@ pub fn slots(document : Json, index : Int32) -> Array[Slot] {
   let mut at = 0L
   for child, item in items(entry(track, "children")) {
     let schema = schema_of(item)
+    // A shot turned off keeps its place and its length, and shows nothing:
+    // its media, even where it names none, is never read.
+    let off = is_turned_off(item) && schema != "Gap.1"
     let (media, first, why, length) = if schema == "Gap.1" {
       (None, None, None, length_of(entry(item, "source_range")))
     } else if schema == "Transition.1" {
@@ -48,6 +61,16 @@ pub fn slots(document : Json, index : Int32) -> Array[Slot] {
       )
     } else if schema == "Stack.1" {
       (None, None, Some("nested"), length_of(entry(item, "source_range")))
+    } else if off {
+      let reference = if schema == "Clip.1" {
+        entry(item, "media_reference")
+      } else {
+        let key = text(entry(item, "active_media_reference_key"))
+        entry(entry(item, "media_references"), key)
+      }
+      let own = entry(item, "source_range")
+      let range = if own is Null { entry(reference, "available_range") } else { own }
+      (None, None, Some("disabled"), length_of(range))
     } else {
       let reference = if schema == "Clip.1" {
         entry(item, "media_reference")
@@ -69,6 +92,7 @@ pub fn slots(document : Json, index : Int32) -> Array[Slot] {
         (None, None, Some("offline"), length_of(entry(item, "source_range")))
       }
     }
+    let why = if off { Some("disabled") } else { why }
     result.push({ child, from: at, stop: at + length, media, first, why })
     at = at + length
   }

@@ -30,6 +30,7 @@ test "a cut of 20,000 children read from its document" (b : @bench.T) {
         length: k % 7 + 1,
         media: k & 3,
         entering: 0,
+        disabled: 0,
       }).unwrap(),
     )
   }
@@ -54,6 +55,7 @@ test "a thousand annotations planned against 20,000 children" (b : @bench.T) {
         length: k % 7 + 1,
         media: k & 3,
         entering: 0,
+        disabled: 0,
       }).unwrap(),
     )
   }

@@ -164,6 +164,7 @@ fn piece_json(piece : Piece) -> Json {
     OfflinePiece => "offline"
     TransitionPiece => "transition"
     NestedPiece => "nested"
+    DisabledPiece => "disabled"
   }
   Json::object({
     "old": match piece.old {

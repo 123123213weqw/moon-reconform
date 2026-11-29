@@ -83,6 +83,7 @@ fn nudged(child : Child, state : @splitmix.RandomState) -> Child {
     length: if length < 0 { 0 } else { length },
     media: child.media,
     entering: child.entering,
+    disabled: child.disabled,
   }
 }
 
@@ -97,7 +98,8 @@ fn mark_on(
 ) -> Mark {
   let there = []
   for child in fresh.first {
-    if (child.length & 7) != 0 && (child.kind & 7) != 0 && (child.kind & 7) != 2 &&
+    if child.disabled == 0 && (child.length & 7) != 0 && (child.kind & 7) != 0 &&
+      (child.kind & 7) != 2 &&
       (child.kind & 7) != 3 &&
       (child.kind & 7) != 4 {
       there.push(child)
@@ -164,6 +166,7 @@ impl @quickcheck.Arbitrary for Child with fn arbitrary(_size, r0) {
     length: draw(8, r0),
     media: draw(4, r0),
     entering: draw(8, r0),
+    disabled: draw(8, r0),
   }
 }
 
@@ -175,12 +178,14 @@ impl @quickcheck.Shrink for Child with fn shrink(self) {
     self.length,
     self.media,
     self.entering,
+    self.disabled,
   )).map(t => {
     kind: t.0,
     start: t.1,
     length: t.2,
     media: t.3,
     entering: t.4,
+    disabled: t.5,
   })
 }
 

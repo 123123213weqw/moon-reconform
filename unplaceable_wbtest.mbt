@@ -87,6 +87,7 @@ fn j_kinds(report : NoteReport) -> Array[String] {
       OfflinePiece => "offline"
       TransitionPiece => "transition"
       NestedPiece => "nested"
+      DisabledPiece => "disabled"
     })
 }
 
@@ -195,10 +196,12 @@ test "children that hold no footage are reported where they are, not refused" {
     j_message(j_timeline(j_track([j_transition(0L, 0L)], []))),
     "track child 0: a transition has to last at least one frame",
   )
-  let muted = j_timeline(j_track([j_transition(1L, 1L)], []))
+  // A track that is itself turned off is still not a cut to review.
+  let muted_track = object(j_track([], []), "track").copy()
+  muted_track["enabled"] = Json::boolean(false)
   assert_eq(
-    j_message(j_child_with(muted, "enabled", Json::boolean(false))),
-    "track child 0: expected an enabled OTIO item",
+    j_message(j_timeline(Json::object(muted_track))),
+    "selected track: expected an enabled OTIO item",
   )
   assert_eq(
     without(j_nested(4L), "source_range"),
@@ -208,4 +211,78 @@ test "children that hold no footage are reported where they are, not refused" {
     error => Err(error)
   }
   assert_true(empty is Err(Invalid(_)))
+}
+
+///|
+test "a shot the cut turns off keeps its time and is reported, not refused" {
+  let rate = Rate::whole(24)
+  let url = "file:///shoot/A.mov"
+  let off = fn(start : Int64, length : Int64) raise {
+    let fields = object(j_clip(url, start, length, rate), "clip").copy()
+    fields["enabled"] = Json::boolean(false)
+    Json::object(fields)
+  }
+  // A[0,4) shown, A[8,12) turned off, A[4,8) shown. The old cut is twelve
+  // frames either way; the new cut only has A[0,4).
+  let old_cut = j_timeline(
+    j_track([j_clip(url, 0L, 4L, rate), off(8L, 4L), j_clip(url, 4L, 4L, rate)], []),
+  )
+  let new_cut = j_timeline(j_track([j_clip(url, 0L, 4L, rate)], []))
+  let before = read_otio(old_cut, track_index=0, fps=rate)
+  let after = read_otio(new_cut, track_index=0, fps=rate)
+  assert_eq(before.duration(), 12L)
+  let reports = plan(before, after, [
+    j_note("shown", "A[0,4)", 0, 4),
+    j_note("off", "A[8,12), turned off", 4, 8),
+    j_note("after", "A[4,8)", 8, 12),
+  ])
+  assert_eq(j_kinds(reports[0]), ["unique"])
+  assert_eq(j_kinds(reports[1]), ["disabled"])
+  assert_eq(j_kinds(reports[2]), ["deleted"])
+  // The note on the turned-off shot is held, and carries nothing: its
+  // frames are not footage a later cut could show.
+  let resolution = resolve(reports, [])
+  assert_eq(resolution.held, ["off", "after"])
+  assert_eq(resolution.transfers.map(t => t.note_id), ["shown"])
+  // Only the deleted footage carries; the turned-off frames never do.
+  assert_eq(carried(reports, resolution).map(note => note.id), ["after#0"])
+  let shown = report_json(before, after, reports, resolution).stringify()
+  assert_true(shown.contains("\"status\":\"disabled\""))
+  let written = with_markers(new_cut, track_index=0, fps=rate, resolution)
+  assert_eq(
+    Json::array(j_children(written)).stringify(),
+    Json::array(j_children(new_cut)).stringify(),
+  )
+  // A transition turned off keeps its two frames without covering them.
+  let muted = object(j_transition(1L, 1L), "transition").copy()
+  muted["enabled"] = Json::boolean(false)
+  let cut = read_otio(
+    j_timeline(j_track([Json::object(muted)], [])),
+    track_index=0,
+    fps=rate,
+  )
+  assert_eq(cut.duration(), 2L)
+  assert_eq(
+    j_kinds(plan(cut, cut, [j_note("t", "turned-off transition", 0, 2)])[0]),
+    ["disabled"],
+  )
+  // A turned-off clip with footage still uses its media's range when it
+  // gives none of its own; without media or a range, it cannot be laid out.
+  let without_range = object(off(0L, 4L), "clip").copy()
+  without_range["source_range"] = Json::null()
+  assert_eq(
+    read_otio(
+      j_timeline(j_track([Json::object(without_range)], [])),
+      track_index=0,
+      fps=rate,
+    ).duration(),
+    2000L,
+  )
+  let no_media = object(j_offline("MissingReference.1", 0L, 4L), "clip").copy()
+  no_media["source_range"] = Json::null()
+  no_media["enabled"] = Json::boolean(false)
+  assert_eq(
+    j_message(j_timeline(j_track([Json::object(no_media)], []))),
+    "track child 0: a clip with no media of its own (MissingReference.1) has to say how long it is with a source_range",
+  )
 }

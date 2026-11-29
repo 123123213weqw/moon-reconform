@@ -63,6 +63,7 @@ pub(all) enum PieceKind {
   OfflinePiece
   TransitionPiece
   NestedPiece
+  DisabledPiece
 }
 
 #derive(Eq, @debug.Debug)
@@ -137,6 +138,7 @@ pub(all) enum Unplaceable {
   Offline
   Transition
   Nested
+  Disabled
 }
 
 // Type aliases

@@ -72,6 +72,8 @@ pub fn duration(
 /// is: black, footage, a clip with no footage of its own, a transition or a
 /// nested sequence. The others place it on a small grid, so that edges,
 /// annotation edges and repeated footage keep landing on the same frame.
+/// A non-zero `disabled` turns the child off: it keeps its place and its
+/// length, and nothing is shown on it.
 #derive(Eq, Debug)
 pub(all) struct Child {
   kind : Int32
@@ -79,6 +81,7 @@ pub(all) struct Child {
   length : Int32
   media : Int32
   entering : Int32
+  disabled : Int32
 }
 
 ///|
@@ -179,53 +182,60 @@ pub fn child_of(
     return None
   }
   let start = (child.start & 31).to_int64() + far
-  match child.kind & 7 {
+  let made = match child.kind & 7 {
     0 =>
-      Some(
-        Json::object({
-          "OTIO_SCHEMA": Json("Gap.1"),
-          "name": Json(""),
-          "metadata": nothing(),
-          "source_range": duration(0L, length, rate~),
-          "markers": Json::array([]),
-          "effects": Json::array([]),
-          "enabled": Json(true),
-        }),
-      )
-    2 => Some(offline_clip(start, length, child.media, rate~))
+      Json::object({
+        "OTIO_SCHEMA": Json("Gap.1"),
+        "name": Json(""),
+        "metadata": nothing(),
+        "source_range": duration(0L, length, rate~),
+        "markers": Json::array([]),
+        "effects": Json::array([]),
+        "enabled": Json(true),
+      })
+    2 => offline_clip(start, length, child.media, rate~)
     3 => {
       // A transition lasts its two offsets; here they add up to its length.
       let entering = (child.entering.to_int64() & 7L) % length
-      Some(
-        Json::object({
-          "OTIO_SCHEMA": Json("Transition.1"),
-          "name": Json("dissolve"),
-          "metadata": nothing(),
-          "transition_type": Json("SMPTE_Dissolve"),
-          "parameters": nothing(),
-          "in_offset": instant(entering, rate~),
-          "out_offset": instant(length - entering, rate~),
-        }),
-      )
+      Json::object({
+        "OTIO_SCHEMA": Json("Transition.1"),
+        "name": Json("dissolve"),
+        "metadata": nothing(),
+        "transition_type": Json("SMPTE_Dissolve"),
+        "parameters": nothing(),
+        "in_offset": instant(entering, rate~),
+        "out_offset": instant(length - entering, rate~),
+      })
     }
     4 =>
-      Some(
-        Json::object({
-          "OTIO_SCHEMA": Json("Stack.1"),
-          "name": Json("sub-sequence"),
-          "metadata": nothing(),
-          "source_range": duration(0L, length, rate~),
-          "children": Json::array([]),
-          "markers": Json::array([]),
-          "effects": Json::array([]),
-          "enabled": Json(true),
-        }),
-      )
-    _ =>
-      Some(
-        footage_clip(media_keys[(child.media & 3).to_int()], start, length, rate~),
-      )
+      Json::object({
+        "OTIO_SCHEMA": Json("Stack.1"),
+        "name": Json("sub-sequence"),
+        "metadata": nothing(),
+        "source_range": duration(0L, length, rate~),
+        "children": Json::array([]),
+        "markers": Json::array([]),
+        "effects": Json::array([]),
+        "enabled": Json(true),
+      })
+    _ => footage_clip(media_keys[(child.media & 3).to_int()], start, length, rate~)
   }
+  // Black has nothing to show either way; every other child can be turned
+  // off, keeping the place and the length it takes up.
+  if child.disabled != 0 && (child.kind & 7) != 0 {
+    Some(turned_off(made))
+  } else {
+    Some(made)
+  }
+}
+
+///|
+/// The same child with nothing shown on it.
+fn turned_off(child : Json) -> Json {
+  guard child is Object(fields) else { return child }
+  let out = fields.copy()
+  out["enabled"] = Json(false)
+  Json::object(out)
 }
 
 ///|

@@ -5,6 +5,7 @@ fn bare(old : @tool.Span, why : String?) -> @tool.Piece {
     Some("offline") => @tool.OfflinePiece
     Some("transition") => @tool.TransitionPiece
     Some("nested") => @tool.NestedPiece
+    Some("disabled") => @tool.DisabledPiece
     _ => @tool.GapPiece
   }
   @tool.Piece::{
@@ -149,6 +150,7 @@ fn status(kind : @tool.PieceKind) -> String {
     OfflinePiece => "offline"
     TransitionPiece => "transition"
     NestedPiece => "nested"
+    DisabledPiece => "disabled"
   }
 }
 
@@ -158,6 +160,7 @@ fn kind_of(why : String?) -> @tool.PieceKind {
     Some("offline") => @tool.OfflinePiece
     Some("transition") => @tool.TransitionPiece
     Some("nested") => @tool.NestedPiece
+    Some("disabled") => @tool.DisabledPiece
     _ => @tool.GapPiece
   }
 }
