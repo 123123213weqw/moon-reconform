@@ -27,6 +27,18 @@ fn first_of(range : Json) -> Int64 {
 }
 
 ///|
+/// The slot that came from the child with this index. A window copies a
+/// slot's child index through, while its place in the array may move.
+fn slot_for(laid : Array[Slot], child : Int32) -> Slot {
+  for slot in laid {
+    if slot.child == child {
+      return slot
+    }
+  }
+  abort("oracle: no child " + child.to_string())
+}
+
+///|
 /// Whether a child of a track is turned off. A gap has nothing to show
 /// either way, so only a shot with content can be disabled.
 fn is_turned_off(item : Json) -> Bool {
@@ -96,7 +108,77 @@ pub fn slots(document : Json, index : Int32) -> Array[Slot] {
     result.push({ child, from: at, stop: at + length, media, first, why })
     at = at + length
   }
-  result
+  match window_of(track) {
+    None => result
+    Some(window) => clipped_slots(result, window)
+  }
+}
+
+///|
+/// The window a track shows of its children, if it is trimmed at all.
+fn window_of(track : Json) -> @tool.Span? {
+  // A track may leave the member out altogether; that is no window.
+  guard track is Object(fields) else { return None }
+  match fields.get("source_range") {
+    None | Some(Null) => None
+    Some(range) =>
+      Some({
+        start: first_of(range),
+        stop: first_of(range) + length_of(range),
+      })
+  }
+}
+
+///|
+/// The same track seen through a window: each slot clipped to it, and a
+/// slot with no child where the window reaches outside the children. A
+/// child index of -1 means that black; it is never a candidate.
+fn clipped_slots(laid : Array[Slot], window : @tool.Span) -> Array[Slot] {
+  let out = []
+  let mut placed = 0L
+  let mut cursor = window.start
+  for slot in laid {
+    let lo = if slot.from > window.start { slot.from } else { window.start }
+    let hi = if slot.stop < window.stop { slot.stop } else { window.stop }
+    if lo < hi {
+      if lo > cursor {
+        out.push({
+          child: -1,
+          from: placed,
+          stop: placed + (lo - cursor),
+          media: None,
+          first: None,
+          why: None,
+        })
+        placed = placed + (lo - cursor)
+      }
+      let shift = lo - slot.from
+      out.push({
+        child: slot.child,
+        from: placed,
+        stop: placed + (hi - lo),
+        media: slot.media,
+        first: match slot.first {
+          Some(first) => Some(first + shift)
+          None => None
+        },
+        why: slot.why,
+      })
+      placed = placed + (hi - lo)
+      cursor = hi
+    }
+  }
+  if window.stop > cursor {
+    out.push({
+      child: -1,
+      from: placed,
+      stop: placed + (window.stop - cursor),
+      media: None,
+      first: None,
+      why: None,
+    })
+  }
+  out
 }
 
 ///|

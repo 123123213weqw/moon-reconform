@@ -215,7 +215,12 @@ pub fn walk(
       }
       children[child] = ()
       if media is None {
-        if piece.kind != kind_of(laid[child.to_int()].why) || piece.source is Some(_) {
+        let expected = if child >= 0 {
+          kind_of(slot_for(laid, child).why)
+        } else {
+          @tool.GapPiece
+        }
+        if piece.kind != expected || piece.source is Some(_) {
           fail("oracle: frame \{frame} has no footage and the piece says \{status(piece.kind)}")
         }
       } else {
@@ -440,7 +445,7 @@ fn marker_for(
   rate~ : @tool.Rate = @tool.Rate::whole(24),
 ) -> Json {
   let placement = transfer.placement
-  let slot = fresh[placement.clip.to_int()]
+  let slot = slot_for(fresh, placement.clip)
   let first = slot.first.unwrap() + placement.range.start - slot.from
   let length = placement.range.stop - placement.range.start
   Json::object({

@@ -273,6 +273,41 @@ pub fn plain_track(children : Array[Json]) -> Json {
 }
 
 ///|
+/// The same document with a window on one track: the children stay, and
+/// the track shows only what the window covers.
+pub fn with_track_window(
+  document : Json,
+  index : Int32,
+  start : Int64,
+  duration : Int64,
+  rate~ : @tool.Rate = @tool.Rate::whole(24),
+) -> Json {
+  guard document is Object(root) else { abort("oracle: not a document") }
+  let out = root.copy()
+  guard out.get("tracks") is Some(Object(seen)) else {
+    abort("oracle: no tracks")
+  }
+  let stack = seen.copy()
+  guard stack.get("children") is Some(Array(tracks)) else {
+    abort("oracle: no tracks")
+  }
+  let list = tracks.copy()
+  guard list[index.to_int()] is Object(track) else {
+    abort("oracle: no track")
+  }
+  let shown = track.copy()
+  shown["source_range"] = Json::object({
+    "OTIO_SCHEMA": Json("TimeRange.1"),
+    "start_time": instant(start, rate~),
+    "duration": instant(duration, rate~),
+  })
+  list[index.to_int()] = Json::object(shown)
+  stack["children"] = Json::array(list)
+  out["tracks"] = Json::object(stack)
+  Json::object(out)
+}
+
+///|
 /// A track holding generated children. `sound` makes it an Audio track.
 pub fn track_of(
   children : Array[Child],

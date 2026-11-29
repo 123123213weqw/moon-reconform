@@ -101,6 +101,8 @@ pub fn whole(@json.Json) -> Int64
 
 pub fn with_markers_on(@json.Json, Int32, Array[@json.Json]) -> @json.Json
 
+pub fn with_track_window(@json.Json, Int32, Int64, Int64, rate? : @moon_reconform.Rate) -> @json.Json
+
 pub fn words(Error) -> String
 
 pub fn written(Token) -> String
@@ -114,6 +116,7 @@ pub(all) struct Case {
   marks : Array[Mark]
   picks : Array[Int32]
   switches : Int32
+  trim : Int32
 }
 
 #derive(Eq, @debug.Debug)

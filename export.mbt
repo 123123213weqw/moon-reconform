@@ -149,7 +149,7 @@ pub fn with_markers(
     let context = "transfer " + transfer.note_id
     let placement = transfer.placement
     placement.range.checked(context)
-    guard timeline.shots.get(placement.clip) is Some(shot) &&
+    guard timeline.shot_of_child(placement.clip) is Some(shot) &&
       shot.media is Some(media) &&
       shot.source is Some(source) &&
       placement.range.start >= shot.timeline.start &&

@@ -165,7 +165,32 @@ def spans(document, index):
                 length = int(outer["duration"]["value"])
                 result.append((child, at, at + length, None, None))
         at += length
-    return result
+    window = track(document, index).get("source_range")
+    if window is None:
+        return result
+    return clip_to_window(result, int(window["start_time"]["value"]),
+                          int(window["duration"]["value"]))
+
+
+def clip_to_window(laid, start, duration):
+    """The same track seen through a window: each child clipped to it, and
+    a slot with child -1 where the window reaches outside the children.
+    The window may begin before zero; that leading stretch is black."""
+    end, out, placed, cursor = start + duration, [], 0, start
+    for child, at, stop, media, first in laid:
+        lo, hi = max(at, start), min(stop, end)
+        if lo < hi:
+            if lo > cursor:
+                out.append((-1, placed, placed + (lo - cursor), None, None))
+                placed += lo - cursor
+            shift = lo - at
+            out.append((child, placed, placed + (hi - lo), media,
+                        None if first is None else first + shift))
+            placed += hi - lo
+            cursor = hi
+    if end > cursor:
+        out.append((-1, placed, placed + (end - cursor), None, None))
+    return out
 
 
 def unplaceable(document, index):
@@ -1411,6 +1436,54 @@ def verify_corners(directory, otio):
            "selected track: expected an enabled OTIO item")
     checked.append("shots the cut turns off")
 
+    # A trimmed track shows a window of its children: [3, 7) of ten frames
+    # of A is four frames of A[3,7), and the footage keeps its own frames.
+    trimmed = timeline([clip(a, 0, 10, 24)])
+    track(trimmed, 0)["source_range"] = time_range(3, 4, 24)
+    asked = request(0, 0, [("w", 0, 4)])
+    report = invoke("plan", files(directory, trimmed, trimmed, asked))
+    verify_report(trimmed, trimmed, asked, report)
+    assert [piece["status"] for piece in report["notes"][0]["pieces"]] == ["unique"]
+    assert report["notes"][0]["pieces"][0]["source"] == dict(start=3, stop=7)
+    # A window that begins before the children shows black first: [-2, 6)
+    # of ten frames of A is two frames of black and then A[0,6).
+    lead = timeline([clip(a, 0, 10, 24)])
+    track(lead, 0)["source_range"] = time_range(-2, 8, 24)
+    over = request(0, 0, [("all", 0, 8)])
+    report = invoke("plan", files(directory, lead, lead, over))
+    verify_report(lead, lead, over, report)
+    assert [piece["status"] for piece in report["notes"][0]["pieces"]] == ["gap", "unique"]
+    # A window entirely after the children is all black.
+    after = timeline([clip(a, 0, 10, 24)])
+    track(after, 0)["source_range"] = time_range(12, 4, 24)
+    over = request(0, 0, [("all", 0, 4)])
+    report = invoke("plan", files(directory, after, after, over))
+    verify_report(after, after, over, report)
+    assert [piece["status"] for piece in report["notes"][0]["pieces"]] == ["gap"]
+    # The window survives an export untouched.
+    later = timeline([clip(a, 2, 8, 24)])
+    track(later, 0)["source_range"] = time_range(0, 8, 24)
+    asked = request(0, 0, [("w", 0, 4)])
+    paths = files(directory, trimmed, later, asked)
+    report = invoke("plan", paths)
+    verify_report(trimmed, later, asked, report)
+    output = directory / "trimmed.otio"
+    assert invoke("apply", [*paths, output]) == report
+    verify_export(later, asked, report, output, otio)
+    exported = json.loads(output.read_text())
+    assert (exported["tracks"]["children"][0]["source_range"]
+            == later["tracks"]["children"][0]["source_range"])
+    # A window that begins at a fractional frame, or at another rate, is
+    # refused by name.
+    bad = timeline([clip(a, 0, 10, 24)])
+    track(bad, 0)["source_range"] = time_range(0.5, 4, 24)
+    invoke("plan", files(directory, bad, one, single),
+           "source_range.start_time.value: expected an exact integer")
+    bad = timeline([clip(a, 0, 10, 24)])
+    track(bad, 0)["source_range"] = time_range(0, 4, 25)
+    invoke("plan", files(directory, bad, one, single), "RationalTime rate 25 differs")
+    checked.append("tracks trimmed to a window")
+
     # A clip without a source range uses as much of its media as there is.
     whole = timeline([dict(clip(a, 0, 4, 24), source_range=None)])
     assert whole["tracks"]["children"][0]["children"][0]["source_range"] is None
@@ -1511,7 +1584,6 @@ SAMPLES = {
     "transition_test.otio": "fe2a88668728386c1083cb964196e8966a5cc2062cfc022c7548fb43f21691da",
 }
 EFFECTS = "effects and retiming are outside the supported format"
-TRIMMED = "source_range trims a containing track or stack"
 MIXED = "RationalTime rate 15.0 differs from the request's 30 fps"
 READ = "read"
 # What the tool makes of every track of every sample: read at a frame rate,
@@ -1532,7 +1604,7 @@ EXPECTED_SAMPLES = {
         15: EFFECTS, 16: (1125, dict(disabled=7, gap=2)), 17: EFFECTS, 18: EFFECTS}),
     "generator_reference_test.otio": (24, {0: "expected Track.1"}),
     "multiple_track.otio": (24, {0: (19, dict(unique=10, gap=2)), 1: (16, dict(gap=6, unique=5)),
-                                 2: TRIMMED}),
+                                 2: (16, dict(gap=6, unique=5))}),
     "multitrack.otio": (24, {0: (3282, dict(offline=6, gap=3)), 1: (3282, dict(gap=9)),
                              2: (3282, dict(gap=8, offline=1))}),
     "nested_example.otio": (24, {0: EFFECTS}),
@@ -1546,7 +1618,7 @@ EXPECTED_SAMPLES = {
         3: (1271, dict(gap=7, unique=2)), 4: (636, dict(gap=7, ambiguous=2)),
         5: (930, dict(gap=6, unique=1, nested=2)), 6: (351, dict(gap=6, unique=3)),
         7: (1271, dict(gap=7, unique=2))}),
-    "screening_example.otio": (24, {0: TRIMMED}),
+    "screening_example.otio": (24, {0: (1049, dict(gap=9))}),
     "simple_cut.otio": (24, {0: (19, dict(unique=12))}),
     "transition.otio": (24, {0: (24, dict(unique=11, transition=2))}),
     "transition_test.otio": (24, {0: (210, dict(transition=8, offline=1))}),

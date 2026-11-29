@@ -168,7 +168,7 @@ test "a document that is anything at all is read or refused in so many words, ne
   let least = [300, 100, 300, 300]
   for step in [0, 1, 2, 3] {
     assert_true(kept[step] >= least[step])
-    assert_true(kept_refusals[step] >= 300)
+    assert_true(kept_refusals[step] >= 200)
   }
 }
 

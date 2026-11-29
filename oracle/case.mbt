@@ -28,12 +28,16 @@ pub(all) struct Mark {
 /// with quotes, a newline and a tab in it, footage lying near the last
 /// frame a document can write, tracks that begin with black far past what
 /// a 32-bit cut could hold, and a review at 29.97 rather than at 24.
+/// `trim`, when not zero, trims each track to a window: the low bits cut
+/// frames off the front, the next two off the back, and bit 3 turns the
+/// front cut into black before the children.
 #derive(Eq, Debug)
 pub(all) struct Case {
   cuts : Array[Cut]
   marks : Array[Mark]
   picks : Array[Int32]
   switches : Int32
+  trim : Int32
 }
 
 ///|
@@ -251,6 +255,7 @@ impl @quickcheck.Arbitrary for Case with fn arbitrary(size, r0) {
     marks,
     picks,
     switches: draw(256, r0),
+    trim: draw(16, r0),
   }
 }
 
@@ -264,11 +269,13 @@ impl @quickcheck.Shrink for Case with fn shrink(self) {
     self.marks,
     self.picks,
     self.switches,
+    self.trim,
   )).map(t => {
     cuts: t.0,
     marks: t.1,
     picks: t.2,
     switches: t.3,
+    trim: t.4,
   })
 }
 
@@ -380,6 +387,44 @@ pub fn rate_of(case : Case) -> @tool.Rate {
   }
 }
 
+///|
+/// The same document with the case's window on its selected track. The low
+/// two bits of `trim` cut frames off the front, the next two off the back,
+/// and bit 3 makes the front cut black before the children instead. A
+/// window that would leave no frames is no window at all.
+fn windowed(
+  document : Json,
+  track : Int32,
+  trim : Int32,
+  rate~ : @tool.Rate,
+) -> Json {
+  if trim == 0 {
+    return document
+  }
+  let total = duration_of(slots(document, track))
+  let front = (trim & 3).to_int64()
+  let back = ((trim >> 2) & 3).to_int64()
+  let lead = (trim & 8) != 0
+  let (start, duration) = if lead {
+    if back >= total || total + front > 9007199254740991L {
+      (0L, 0L)
+    } else {
+      (-front, total + front - back)
+    }
+  } else {
+    if front + back >= total {
+      (0L, 0L)
+    } else {
+      (front, total - front - back)
+    }
+  }
+  if duration <= 0L {
+    return document
+  }
+  with_track_window(document, track, start, duration, rate~)
+}
+
+///|
 fn build(case : Case) -> (Json, Int32, Json, Int32, Json, Int32, Json) {
   let far = offset_of(case)
   let lead = lead_of(case)
@@ -387,6 +432,9 @@ fn build(case : Case) -> (Json, Int32, Json, Int32, Json, Int32, Json) {
   let (old, old_track) = document_of(cut_at(case, 0), far~, lead~, rate~)
   let (fresh, new_track) = document_of(cut_at(case, 1), far~, lead~, rate~)
   let (third, third_track) = document_of(cut_at(case, 2), far~, lead~, rate~)
+  let old = windowed(old, old_track, case.trim, rate~)
+  let fresh = windowed(fresh, new_track, case.trim, rate~)
+  let third = windowed(third, third_track, case.trim, rate~)
   let old_length = duration_of(slots(old, old_track))
   let notes = []
   for i, mark in case.marks {

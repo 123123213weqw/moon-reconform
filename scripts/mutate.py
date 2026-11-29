@@ -101,6 +101,14 @@ FAULTS = [
     Fault("a shot the cut turns off is refused",
           Edit(OTIO, "    if enabled {\n      reject_effects(child, context)\n    }",
                "    reject_effects(child, context)")),
+    Fault("a trimmed track is read whole",
+          Edit(OTIO, 'Some(range) => Some(track_window(range, fps, "selected track.source_range"))',
+               "Some(_) => None")),
+    Fault("a window loses the black before its children",
+          Edit(OTIO, "      if lo > cursor {\n        out.push((Gap(lo - cursor), -1))\n      }\n", "")),
+    Fault("a window starts one frame late",
+          Edit(OTIO, "let lo = if at > window.start { at } else { window.start }",
+               "let lo = if at > window.start + 1L { at } else { window.start + 1L }")),
     # The index and the timeline.
     Fault("a shot with one frame inside is not a candidate",
           Edit(INDEX, "    if span.stop > target.start {", "    if span.stop - 1 > target.start {")),
@@ -109,7 +117,7 @@ FAULTS = [
                "    Some((start, stop)) => Some({ start, stop: stop - 1L, })")),
     Fault("the shot limit is one past",
           Edit(OTIO, "if children.length() > 20000 {", "if children.length() > 20001 {"),
-          Edit(TIMELINE, "if shots.length() > 20000 {", "if shots.length() > 20001 {")),
+          Edit(TIMELINE, "if placed.length() > 20000 {", "if placed.length() > 20001 {")),
     # Resolution and carry.
     Fault("an annotation transfers with a piece still unresolved",
           Edit(RESOLVE, "if proposed.length() == report.pieces.length() {",

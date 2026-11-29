@@ -70,6 +70,23 @@ fn exact_integer(value : Json, context : String) -> Int64 raise ReconformError {
 }
 
 ///|
+/// A frame number that may be negative, as a track's window may start
+/// before its children do. Every other frame count in a cut is a
+/// nonnegative number of frames.
+fn exact_signed_integer(value : Json, context : String) -> Int64 raise ReconformError {
+  guard value is Number(n, repr~) else {
+    raise Invalid(context + ": expected an exact integer")
+  }
+  if !(n >= -max_frames.to_double() &&
+    n <= max_frames.to_double() &&
+    n == n.floor()) ||
+    (repr is Some(token) && !integral_token(token, is_zero=n == 0.0)) {
+    raise Invalid(context + ": expected an exact integer")
+  }
+  n.to_int64()
+}
+
+///|
 // The lossless codec preserves numeric token text. A decimal smaller than
 // one binary64 ULP must still be rejected if its original value is fractional.
 fn integral_token(token : String, is_zero~ : Bool) -> Bool {
@@ -152,6 +169,45 @@ fn source_range(
 }
 
 ///|
+/// A time whose frame number may be negative: only a track's window start
+/// is read this way, since a cut trimmed before its first child begins has
+/// black there.
+fn exact_signed_time(
+  value : Json,
+  fps : Rate,
+  context : String,
+) -> Int64 raise ReconformError {
+  let fields = object(value, context)
+  expect_schema(fields, "RationalTime.1", context)
+  check_rate_field(required(fields, "rate", context), fps, context)
+  exact_signed_integer(required(fields, "value", context), context + ".value")
+}
+
+///|
+/// The window a trimmed track shows of its children. The window is in the
+/// track's own coordinates, so it may begin before the first child (black)
+/// and end after the last one (black again).
+fn track_window(
+  value : Json,
+  fps : Rate,
+  context : String,
+) -> Span raise ReconformError {
+  let fields = object(value, context)
+  expect_schema(fields, "TimeRange.1", context)
+  let start = exact_signed_time(
+    required(fields, "start_time", context),
+    fps,
+    context + ".start_time",
+  )
+  let duration = exact_time(
+    required(fields, "duration", context),
+    fps,
+    context + ".duration",
+  )
+  { start, stop: start + duration }
+}
+
+///|
 fn reject_effects(
   fields : Map[String, Json],
   context : String,
@@ -207,7 +263,10 @@ fn otio_track(
   if kind != "Video" && kind != "Audio" {
     raise Invalid("selected track must be a Video or Audio track")
   }
-  untrimmed(track, "selected track")
+  // A track may be trimmed by a source_range of its own; the window is
+  // read in read_otio, where the rate is known. Everything else about the
+  // track has to be as it was.
+  reject_effects(track, "selected track")
   // The track's markers are handed back as they are, read or not, so each
   // has to be a marker: an object. Anything else in their place is not
   // something this tool would know how to keep. The rule sits here, where
@@ -253,7 +312,8 @@ fn check_rate(fps : Rate) -> Unit raise ReconformError {
 }
 
 ///|
-/// Read one untrimmed hard-cut Video or Audio track from a Timeline.1.
+/// Read one hard-cut Video or Audio track from a Timeline.1, through its
+/// own source_range if it has one.
 pub fn read_otio(
   root : Json,
   track_index~ : Int32,
@@ -261,6 +321,10 @@ pub fn read_otio(
 ) -> Timeline raise ReconformError {
   check_rate(fps)
   let track = otio_track(root, track_index)
+  let window = match track.get("source_range") {
+    None | Some(Null) => None
+    Some(range) => Some(track_window(range, fps, "selected track.source_range"))
+  }
   let children = array(
     required(track, "children", "selected track"),
     "track.children",
@@ -268,7 +332,7 @@ pub fn read_otio(
   if children.length() > 20000 {
     raise Limit("too many shots; limit is 20000")
   }
-  let shots = []
+  let shots : Array[(Shot, Int32)] = []
   for i, value in children {
     let context = "track child " + i.to_string()
     let child = object(value, context)
@@ -396,7 +460,67 @@ pub fn read_otio(
         }
       _ => raise Invalid(context + ": unsupported schema " + schema)
     }
-    shots.push(shot)
+    shots.push((shot, i))
   }
-  Timeline::from_shots(shots)
+  let exposed = match window {
+    None => shots
+    Some(window) => trimmed_shots(shots, window)
+  }
+  Timeline::of(exposed)
+}
+
+///|
+/// How many frames a shot takes up, whatever it holds.
+fn shot_length(shot : Shot) -> Int64 {
+  match shot {
+    Clip(_, span) => span.length()
+    Gap(length) => length
+    Unplaceable(_, length) => length
+  }
+}
+
+///|
+/// The first `length` frames of a shot after its first `skip`, as a shot of
+/// the same kind. A clip's footage moves with the frames that are shown.
+fn clipped_shot(shot : Shot, skip : Int64, length : Int64) -> Shot {
+  match shot {
+    Clip(url, span) =>
+      Clip(url, {
+        start: span.start + skip,
+        stop: span.start + skip + length,
+      })
+    Gap(_) => Gap(length)
+    Unplaceable(kind, _) => Unplaceable(kind, length)
+  }
+}
+
+///|
+/// A track seen through a window: each shot clipped to the window, black
+/// where the window reaches before the first shot or after the last. The
+/// window is in the track's own coordinates, so it may begin before zero.
+fn trimmed_shots(
+  shots : Array[(Shot, Int32)],
+  window : Span,
+) -> Array[(Shot, Int32)] {
+  let out : Array[(Shot, Int32)] = []
+  let mut at = 0L
+  let mut cursor = window.start
+  for pair in shots {
+    let length = shot_length(pair.0)
+    let stop = at + length
+    let lo = if at > window.start { at } else { window.start }
+    let hi = if stop < window.stop { stop } else { window.stop }
+    if lo < hi {
+      if lo > cursor {
+        out.push((Gap(lo - cursor), -1))
+      }
+      out.push((clipped_shot(pair.0, lo - at, hi - lo), pair.1))
+      cursor = hi
+    }
+    at = stop
+  }
+  if window.stop > cursor {
+    out.push((Gap(window.stop - cursor), -1))
+  }
+  out
 }

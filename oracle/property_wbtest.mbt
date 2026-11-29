@@ -27,7 +27,7 @@ test "a cut compared with itself puts every annotation back where it was" {
     seed=4104,
     counterexample_context=both => {
       let (cut, marks) = both
-      render({ cuts: [cut], marks, picks: [], switches: 0 })
+      render({ cuts: [cut], marks, picks: [], switches: 0, trim: 0 })
     },
   )
   // The same cut with its footage 256 frames below two to the
@@ -45,7 +45,7 @@ test "a cut compared with itself puts every annotation back where it was" {
     seed=4105,
     counterexample_context=both => {
       let (cut, marks) = both
-      render({ cuts: [cut], marks, picks: [], switches: 0 })
+      render({ cuts: [cut], marks, picks: [], switches: 0, trim: 0 })
     },
   )
 }

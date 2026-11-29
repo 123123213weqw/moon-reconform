@@ -16,20 +16,40 @@ pub struct Timeline {
   /// rise, which is what the search is made over.
   priv stops : FixedArray[Int64]
   priv length_frames : Int64
+  /// The place in `shots` of the child with this index in the document.
+  /// A window on a trimmed track adds black that no child accounts for,
+  /// so a shot's place and its child's index are not always the same.
+  priv at_child : Map[Int32, Int32]
 }
 
 ///|
 pub fn Timeline::from_shots(
   shots : Array[Shot],
 ) -> Timeline raise ReconformError {
-  if shots.length() > 20000 {
+  Timeline::of(Array::makei(shots.length(), i => (shots[i], i)))
+}
+
+///|
+/// A timeline from shots that know the document child each one came from;
+/// black a window added has no child, and is -1. The reader uses this so
+/// that a candidate's clip index stays the child's place in the document.
+fn Timeline::of(placed : Array[(Shot, Int32)]) -> Timeline raise ReconformError {
+  // The limit is on the children a document holds. A trimmed track may
+  // add a little black before or after them, which is no child at all.
+  let mut children = 0
+  for part in placed {
+    if part.1 >= 0 {
+      children += 1
+    }
+  }
+  if children > 20000 {
     raise Limit("too many shots; limit is 20000")
   }
   let lengths : Array[Int64] = []
-  let parts : Array[(String?, Span?, Unplaceable?)] = []
+  let shapes : Array[(String?, Span?, Unplaceable?)] = []
   let mut cursor = 0L
-  for shot in shots {
-    let (media, source, why, length) = match shot {
+  for part in placed {
+    let (media, source, why, length) = match part.0 {
       Clip(id, source) => {
         if id.length() == 0 {
           raise Invalid("clip media key is empty")
@@ -56,7 +76,7 @@ pub fn Timeline::from_shots(
     // frame is refused where it runs past it.
     cursor = add_frames(cursor, length)
     lengths.push(length)
-    parts.push((media, source, why))
+    shapes.push((media, source, why))
   }
   // Where each shot stops, laid end to end by the proved kernel. The row
   // is whole: every length was added above, with the same sum.
@@ -67,17 +87,32 @@ pub fn Timeline::from_shots(
   let located : Array[LocatedShot] = Array::makei(
     lengths.length(),
     i => {
-      clip: i,
+      clip: placed[i].1,
       timeline: {
         start: if i == 0 { 0L } else { row.stops[i - 1] },
         stop: row.stops[i],
       },
-      media: parts[i].0,
-      source: parts[i].1,
-      why: parts[i].2,
+      media: shapes[i].0,
+      source: shapes[i].1,
+      why: shapes[i].2,
     },
   )
-  { shots: located, stops: row.stops, length_frames: cursor }
+  let at_child : Map[Int32, Int32] = Map([])
+  for i, shot in located {
+    if shot.clip >= 0 {
+      at_child[shot.clip] = i
+    }
+  }
+  { shots: located, stops: row.stops, length_frames: cursor, at_child }
+}
+
+///|
+/// The shot that came from the document child with this index.
+fn Timeline::shot_of_child(self : Timeline, clip : Int32) -> LocatedShot? {
+  match self.at_child.get(clip) {
+    Some(i) => self.shots.get(i)
+    None => None
+  }
 }
 
 ///|

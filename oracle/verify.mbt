@@ -446,7 +446,7 @@ pub fn self_mapped(
     track_index=selected,
     fps=@tool.Rate::whole(24),
   )
-  let built = build({ cuts: [cut, cut, cut], marks, picks: [], switches: 0 })
+  let built = build({ cuts: [cut, cut, cut], marks, picks: [], switches: 0, trim: 0 })
   let notes = @tool.read_request(built.6).notes
   let reports = @tool.plan(timeline, timeline, notes)
   for i, note in notes {

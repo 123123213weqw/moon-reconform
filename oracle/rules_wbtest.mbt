@@ -593,3 +593,38 @@ test "a shot turned off keeps its place and holds no footage" {
   let laid = planned(slots(old, 0), slots(fresh, 0), notes[0])
   assert_eq(laid, reports[0].pieces)
 }
+
+///|
+/// A trimmed track is read through its window: black where the window
+/// reaches past the children, and footage at the frames it shows.
+test "a track is read through its window" {
+  let x = "file:///shoot/X.mov"
+  let doc = with_track_window(
+    sequence(plain_track([footage_clip(x, 0L, 10L)]), None),
+    0,
+    -2L,
+    8L,
+  )
+  let laid = slots(doc, 0)
+  assert_eq(duration_of(laid), 8L)
+  assert_eq(laid[0].media, None)
+  assert_eq(laid[1].media, Some(x))
+  assert_eq(laid[1].first, Some(0L))
+  assert_eq(laid[1].from, 2L)
+  let cut = @tool.read_otio(doc, track_index=0, fps=@tool.Rate::whole(24))
+  assert_eq(cut.duration(), 8L)
+  let notes : Array[@tool.Note] = [
+    @tool.Note::{
+      id: "n",
+      text: "black and then X",
+      range: { start: 0L, stop: 8L },
+      media: None,
+      origin: None,
+    },
+  ]
+  let reports = @tool.plan(cut, cut, notes)
+  assert_eq(reports[0].pieces.map(piece => piece.kind), [
+    @tool.GapPiece, @tool.Unique,
+  ])
+  assert_eq(planned(laid, laid, notes[0]), reports[0].pieces)
+}
