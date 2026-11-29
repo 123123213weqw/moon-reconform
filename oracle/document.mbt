@@ -85,6 +85,25 @@ pub(all) struct Child {
 }
 
 ///|
+/// A look a cut may carry without changing its timing.
+fn effect_json() -> Json {
+  Json::object({
+    "OTIO_SCHEMA": Json("Effect.1"),
+    "effect_name": Json("look"),
+    "metadata": nothing(),
+  })
+}
+
+///|
+/// The same child carrying a look, when the case asks for one.
+fn with_effect(child : Json) -> Json {
+  guard child is Object(fields) else { return child }
+  let out = fields.copy()
+  out["effects"] = Json::array([effect_json()])
+  Json::object(out)
+}
+
+///|
 /// Footage the generated cuts use. The last is in no generated annotation,
 /// so pieces of it can only ever be unique or repeated.
 pub let media_keys : ReadOnlyArray[String] = [
@@ -173,6 +192,7 @@ pub fn child_of(
   child : Child,
   far~ : Int64 = 0L,
   rate~ : @tool.Rate = @tool.Rate::whole(24),
+  effects~ : Bool = false,
 ) -> Json? {
   // Between one and seven frames; a length that comes out zero leaves the
   // child out, which is also what a shrunk case asks for. `far` moves the
@@ -222,11 +242,12 @@ pub fn child_of(
   }
   // Black has nothing to show either way; every other child can be turned
   // off, keeping the place and the length it takes up.
-  if child.disabled != 0 && (child.kind & 7) != 0 {
-    Some(turned_off(made))
+  let made = if child.disabled != 0 && (child.kind & 7) != 0 {
+    turned_off(made)
   } else {
-    Some(made)
+    made
   }
+  Some(if effects { with_effect(made) } else { made })
 }
 
 ///|
@@ -316,13 +337,14 @@ pub fn track_of(
   far~ : Int64 = 0L,
   lead~ : Int64 = 0L,
   rate~ : @tool.Rate = @tool.Rate::whole(24),
+  effects~ : Bool = false,
 ) -> Json {
   let laid = []
   if lead > 0L {
     laid.push(black(lead, rate~))
   }
   for child in children {
-    match child_of(child, far~, rate~) {
+    match child_of(child, far~, rate~, effects~) {
       Some(one) => laid.push(one)
       None => ()
     }
@@ -335,7 +357,7 @@ pub fn track_of(
     "metadata": nothing(),
     "source_range": Json::null(),
     "markers": Json::array(markers),
-    "effects": Json::array([]),
+    "effects": if effects { Json::array([effect_json()]) } else { Json::array([]) },
     "enabled": Json(true),
   })
 }

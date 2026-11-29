@@ -208,7 +208,8 @@ fn track_window(
 }
 
 ///|
-fn reject_effects(
+/// A track or stack has to be enabled; a child may be turned off instead.
+fn check_enabled(
   fields : Map[String, Json],
   context : String,
 ) -> Unit raise ReconformError {
@@ -216,11 +217,30 @@ fn reject_effects(
     None | Some(True) => ()
     _ => raise Invalid(context + ": expected an enabled OTIO item")
   }
-  if fields.get("effects") is Some(value) &&
-    array(value, context + ".effects").length() > 0 {
-    raise Invalid(
-      context + ": effects and retiming are outside the supported format",
-    )
+}
+
+///|
+/// The effects a cut may carry without changing its timing. `Effect.1` is
+/// a look: a grade, a transform, a title. Anything else might retime the
+/// cut, as a time warp or a freeze frame does, so it is refused by name.
+fn check_effects(
+  fields : Map[String, Json],
+  context : String,
+) -> Unit raise ReconformError {
+  match fields.get("effects") {
+    None => ()
+    Some(value) =>
+      for i, effect in array(value, context + ".effects") {
+        let site = context + ".effects[" + i.to_string() + "]"
+        let effect = object(effect, site)
+        let schema = field_string(effect, "OTIO_SCHEMA", site)
+        if schema != "Effect.1" {
+          raise Invalid(
+            context +
+            ": effects that change timing are outside the supported format",
+          )
+        }
+      }
   }
 }
 
@@ -236,7 +256,8 @@ fn untrimmed(
         context + ": source_range trims a containing track or stack",
       )
   }
-  reject_effects(fields, context)
+  check_enabled(fields, context)
+  check_effects(fields, context)
 }
 
 ///|
@@ -266,7 +287,8 @@ fn otio_track(
   // A track may be trimmed by a source_range of its own; the window is
   // read in read_otio, where the rate is known. Everything else about the
   // track has to be as it was.
-  reject_effects(track, "selected track")
+  check_enabled(track, "selected track")
+  check_effects(track, "selected track")
   // The track's markers are handed back as they are, read or not, so each
   // has to be a marker: an object. Anything else in their place is not
   // something this tool would know how to keep. The rule sits here, where
@@ -345,7 +367,7 @@ pub fn read_otio(
       _ => true
     }
     if enabled {
-      reject_effects(child, context)
+      check_effects(child, context)
     }
     let shot = match schema {
       "Clip.1" | "Clip.2" => {

@@ -27,7 +27,8 @@ pub(all) struct Mark {
 /// third cut, no choices in the first round, no choices in the second, text
 /// with quotes, a newline and a tab in it, footage lying near the last
 /// frame a document can write, tracks that begin with black far past what
-/// a 32-bit cut could hold, and a review at 29.97 rather than at 24.
+/// a 32-bit cut could hold, a review at 29.97 rather than at 24, and looks
+/// (`Effect.1`) on every child and track.
 /// `trim`, when not zero, trims each track to a window: the low bits cut
 /// frames off the front, the next two off the back, and bit 3 turns the
 /// front cut into black before the children.
@@ -306,17 +307,22 @@ fn document_of(
   far~ : Int64 = 0L,
   lead~ : Int64 = 0L,
   rate~ : @tool.Rate = @tool.Rate::whole(24),
+  effects~ : Bool = false,
 ) -> (Json, Int32) {
   let two = (cut.layer & 1) == 1
   let sound = (cut.layer & 4) == 4
   let selected = if two && (cut.layer & 2) == 2 { 1 } else { 0 }
   let other = if two {
-    Some(track_of(cut.second, !sound, [], far~, lead~, rate~))
+    Some(track_of(cut.second, !sound, [], far~, lead~, rate~, effects~))
   } else {
     None
   }
   (
-    sequence(track_of(cut.first, sound, [], far~, lead~, rate~), other, rate~),
+    sequence(
+      track_of(cut.first, sound, [], far~, lead~, rate~, effects~),
+      other,
+      rate~,
+    ),
     selected,
   )
 }
@@ -429,9 +435,28 @@ fn build(case : Case) -> (Json, Int32, Json, Int32, Json, Int32, Json) {
   let far = offset_of(case)
   let lead = lead_of(case)
   let rate = rate_of(case)
-  let (old, old_track) = document_of(cut_at(case, 0), far~, lead~, rate~)
-  let (fresh, new_track) = document_of(cut_at(case, 1), far~, lead~, rate~)
-  let (third, third_track) = document_of(cut_at(case, 2), far~, lead~, rate~)
+  let effects = (case.switches & 64) == 64
+  let (old, old_track) = document_of(
+    cut_at(case, 0),
+    far~,
+    lead~,
+    rate~,
+    effects~,
+  )
+  let (fresh, new_track) = document_of(
+    cut_at(case, 1),
+    far~,
+    lead~,
+    rate~,
+    effects~,
+  )
+  let (third, third_track) = document_of(
+    cut_at(case, 2),
+    far~,
+    lead~,
+    rate~,
+    effects~,
+  )
   let old = windowed(old, old_track, case.trim, rate~)
   let fresh = windowed(fresh, new_track, case.trim, rate~)
   let third = windowed(third, third_track, case.trim, rate~)

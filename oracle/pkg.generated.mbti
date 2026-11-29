@@ -19,7 +19,7 @@ pub fn black(Int64, rate? : @moon_reconform.Rate) -> @json.Json
 
 pub fn checked(@json.Json, @json.Json, @json.Json) -> Unit raise
 
-pub fn child_of(Child, far? : Int64, rate? : @moon_reconform.Rate) -> @json.Json?
+pub fn child_of(Child, far? : Int64, rate? : @moon_reconform.Rate, effects? : Bool) -> @json.Json?
 
 pub fn copied(@json.Json) -> @json.Json
 
@@ -89,7 +89,7 @@ pub fn span(Int64, Int64) -> @json.Json
 
 pub fn text(@json.Json) -> String
 
-pub fn track_of(Array[Child], Bool, Array[@json.Json], far? : Int64, lead? : Int64, rate? : @moon_reconform.Rate) -> @json.Json
+pub fn track_of(Array[Child], Bool, Array[@json.Json], far? : Int64, lead? : Int64, rate? : @moon_reconform.Rate, effects? : Bool) -> @json.Json
 
 pub fn track_of_document(@json.Json, Int32) -> @json.Json
 

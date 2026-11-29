@@ -533,9 +533,16 @@ def verify_demo(directory, otio):
     assert "1.00000000000000000099" in precise_output.read_text(encoding="utf-8")
     write(paths[1], after)
     bad_after = copy.deepcopy(after)
-    track(bad_after, 1)["children"][1]["effects"] = [obj("LinearTimeWarp.1")]
+    # A look does not move a frame, so a cut carrying one is read.
+    track(bad_after, 1)["children"][1]["effects"] = [
+        obj("Effect.1", effect_name="look", metadata={})]
     write(paths[1], bad_after)
-    invoke("plan", paths, "effects and retiming")
+    assert invoke("plan", paths)["ok"]
+    # A time warp does, and is refused by name.
+    track(bad_after, 1)["children"][1]["effects"] = [
+        obj("LinearTimeWarp.1", effect_name="warp", metadata={})]
+    write(paths[1], bad_after)
+    invoke("plan", paths, "effects that change timing")
     write(paths[1], after)
     attack = paths[0].read_text(encoding="utf-8").replace('"value": 10', '"value": 10.0000000000000000001', 1)
     paths[0].write_text(attack, encoding="utf-8")
@@ -1583,7 +1590,7 @@ SAMPLES = {
     "transition.otio": "976f608b6feb511ce6a1155d3d3c4703d51ea4c81a240a513d2cfc2939c3d246",
     "transition_test.otio": "fe2a88668728386c1083cb964196e8966a5cc2062cfc022c7548fb43f21691da",
 }
-EFFECTS = "effects and retiming are outside the supported format"
+EFFECTS = "effects that change timing are outside the supported format"
 MIXED = "RationalTime rate 15.0 differs from the request's 30 fps"
 READ = "read"
 # What the tool makes of every track of every sample: read at a frame rate,
@@ -1596,12 +1603,16 @@ EXPECTED_SAMPLES = {
     "big_int.otio": (24, {0: (24, dict(unique=9))}),
     "clip_example.otio": (24, {0: (22, dict(gap=8, transition=2, offline=1))}),
     "effects.otio": (24, {
-        0: EFFECTS, 1: EFFECTS, 2: (1125, dict(disabled=6, gap=3)),
-        3: (1125, dict(disabled=6, gap=3)), 4: EFFECTS,
+        0: (1185, dict(unique=9)), 1: (1125, dict(unique=6, gap=3)),
+        2: (1125, dict(disabled=6, gap=3)), 3: (1125, dict(disabled=6, gap=3)),
+        4: (1125, dict(offline=9)),
         5: (1125, dict(gap=9)), 6: (1125, dict(gap=9)), 7: (1125, dict(gap=9)),
-        8: (1125, dict(gap=9)), 9: EFFECTS, 10: EFFECTS, 11: (1125, dict(gap=9)),
-        12: EFFECTS, 13: (1125, dict(disabled=7, gap=2)), 14: EFFECTS,
-        15: EFFECTS, 16: (1125, dict(disabled=7, gap=2)), 17: EFFECTS, 18: EFFECTS}),
+        8: (1125, dict(gap=9)), 9: (1125, dict(gap=7, unique=2)),
+        10: (1125, dict(gap=9)), 11: (1125, dict(gap=9)),
+        12: (1123, dict(gap=7, offline=2)),
+        13: (1125, dict(disabled=7, gap=2)), 14: (1125, dict(gap=9)),
+        15: (1125, dict(offline=7, gap=2)), 16: (1125, dict(disabled=7, gap=2)),
+        17: (1125, dict(gap=7, offline=2)), 18: (1125, dict(gap=7, offline=2))}),
     "generator_reference_test.otio": (24, {0: "expected Track.1"}),
     "multiple_track.otio": (24, {0: (19, dict(unique=10, gap=2)), 1: (16, dict(gap=6, unique=5)),
                                  2: (16, dict(gap=6, unique=5))}),
