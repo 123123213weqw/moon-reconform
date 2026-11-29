@@ -13,7 +13,7 @@ moon run cmd/main --target js -- plan _build/example/before.otio _build/example/
 moon run cmd/main --target js -- apply _build/example/before.otio _build/example/after.otio _build/example/request.json _build/example/reviewed.otio
 ```
 
-两条命令都在标准输出返回 JSON。失败时是 `{"ok": false, "error": "..."}` 并以非零状态退出，`error` 只写路径、用法或被违反的规则。`moon run cmd/main --target js -- --help` 打印用法。成功时其中 `notes[].pieces` 记录旧片段、源素材和所有新候选，`held` 记录待处理意见的 ID，`transfers` 记录可写入的片段，`carry` 把留待处理的意见改写成下一次请求可以直接使用的源素材意见。示例请求包含两项已确认的候选，最终写入五段标记，保留两条待处理意见。重新运行示例时给生成目录和目标 OTIO 选择新路径。更新内容见[更新日志](CHANGELOG.md)，依赖许可见[第三方依赖](THIRD_PARTY.md)。
+两条命令都在标准输出返回 JSON。失败时是 `{"ok": false, "error": "..."}` 并以非零状态退出，`error` 只写路径、用法或被违反的规则。`moon run cmd/main --target js -- --help` 打印用法。成功时其中 `notes[].pieces` 记录旧片段、源素材和所有新候选，`held` 记录待处理意见的 ID，`transfers` 记录可写入的片段，`carry` 把留待处理的意见改写成下一次请求可以直接使用的源素材意见。示例请求包含两项已确认的候选，最终写入五段新标记（新工程上原有的一个标记保留），保留两条待处理意见。重新运行示例时给生成目录和目标 OTIO 选择新路径。更新内容见[更新日志](CHANGELOG.md)，依赖许可见[第三方依赖](THIRD_PARTY.md)。
 
 ## 审阅请求
 
@@ -56,7 +56,7 @@ moon run cmd/main --target js -- apply _build/example/before.otio _build/example
 
 支持两版各选一条启用的 Video 或 Audio 轨道。轨道上的子项可以是 `Clip.1`、`Clip.2`、`Gap.1`、`Transition.1`，以及作为片段嵌入的 `Stack.1`。能按素材迁移的只有活动媒体引用为 `ExternalReference.1` 的片段：素材身份是 `target_url` 的逐字节完全匹配加帧区间，轨道种类不参与，URL 也不做 Unicode 规范化（`é` 的两种拼法算两种素材），所以同一段素材既可以在画面轨上，也可以在声音轨上。媒体缺失、内嵌、由软件生成或没有引用的片段报 `offline`；转场占 `in_offset + out_offset` 帧，报 `transition`；嵌套序列占其 `source_range` 的长度，报 `nested`；被关掉的片段（`enabled: false`）仍占原来的时间，报 `disabled`，它的素材与效果都不参与匹配。子项和轨道可以带 `Effect.1`——调色、变换、裁切这类只改画面不改时间的 look，原样保留；所选轨道本身必须启用，被关掉的轨道不是一条要审的剪辑。轨道可以带自己的 `source_range`：它是轨道坐标系上的一个窗口，剪辑只显示窗口内的内容，窗口起点在第一个子项之前时前面是黑场，窗口越过最后一个子项时后面也是黑场；窗口起点可以为负，长度可以为零（空剪辑），而栈（`timeline.tracks`）上的 `source_range` 仍被拒绝。
 
-两份工程和请求必须用同一个帧率，1–240，整数或 23.976、29.97 这类非整数都可以：库里的帧率用 `Rate` 表示，比较的是数值，24 与 24.0 是同一个帧率，29.97 与 29.97002997002997 是两个。帧号是帧率下的整数，可由 JSON 精确表示，最大为 `2^53−1`；不在帧率之间做任何换算，所以帧号在什么帧率下都保持精确。Premiere 等软件的导出会把片段的 `source_range` 写在素材自己的帧率上，例如 30 fps 序列里的一段 15 fps 素材，这样的轨道因帧率混杂被拒，报错写明两处帧率；不在 1–240 之内或不是正数的帧率也被拒。改变时间的效果（`LinearTimeWarp.1`、`FreezeFrame.1`、`TimeEffect.1` 等）、带 `source_range` 的栈、其他 schema 的子项都被拒绝。所选轨道的 `markers` 里每一项都必须是对象，标记内部只有 `metadata.moon_reconform` 会被解读。
+两份工程和请求必须用同一个帧率，1–240，整数或 23.976、29.97 这类非整数都可以：库里的帧率用 `Rate` 表示，比较的是数值，24 与 24.0 是同一个帧率，29.97 与 29.97002997002997 是两个。帧号是帧率下的整数，可由 JSON 精确表示，最大为 `2^53−1`（只有轨道窗口的起点可以为负）；不在帧率之间做任何换算，所以帧号在什么帧率下都保持精确。Premiere 等软件的导出会把片段的 `source_range` 写在素材自己的帧率上，例如 30 fps 序列里的一段 15 fps 素材，这样的轨道因帧率混杂被拒，报错写明两处帧率；不在 1–240 之内或不是正数的帧率也被拒。改变时间的效果（`LinearTimeWarp.1`、`FreezeFrame.1`、`TimeEffect.1` 等）、带 `source_range` 的栈、其他 schema 的子项都被拒绝。所选轨道的 `markers` 里每一项都必须是对象，标记内部只有 `metadata.moon_reconform` 会被解读。
 
 数字按原文写回。OpenTimelineIO 对非有限数并不严格，`Inf`、`-Inf`、`NaN` 可以读入，也照这个写法交还。写成有限数却超出 double 范围的数（如 `1e309`）读进来是无穷大，写回就成了 `Inf`，与原文不符，所以 `plan` 照常，`apply` 按原文拒绝。字符串按值保留，转义写法会规范化。CLI 读取 OTIO 和 JSON 文本，审阅意见由 JSON 请求提供。
 
