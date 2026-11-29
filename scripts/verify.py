@@ -517,8 +517,27 @@ def verify_demo(directory, otio):
     assert set(status) == {"ambiguous", "unique", "deleted", "gap"}
     assert first["held"] == ["entire-old", "old-gap"]
     assert len(first["transfers"]) == 5
+    # The demo is the one the README and the proposal walk through, number
+    # by number; a change in it is a change in them, not an accident.
+    assert len(first["carry"]) == 8
+    entire = next(note for note in first["notes"] if note["id"] == "entire-old")
+    assert [piece["status"] for piece in entire["pieces"]] == [
+        "deleted", "unique", "ambiguous", "unique", "deleted", "unique",
+        "gap", "deleted", "unique"]
+    placed = {(transfer["note_id"], transfer["piece"]):
+              (transfer["placement"]["clip"], transfer["placement"]["range"]["start"])
+              for transfer in first["transfers"]}
+    assert placed[("repeat-choice", 0)] == (3, 9)
+    # B[100] is the first frame of the cut-frame note, at the head of the
+    # new cut, not B[103] three frames in.
+    assert placed[("cut-frame", 0)] == (0, 0)
+    assert [placed[("split-across-new-cuts", i)] for i in range(3)] == [
+        (1, 5), (1, 6), (3, 10)]
     assert invoke("apply", [*paths, output]) == first
     verify_export(after, notes, first, output, otio)
+    written = json.loads(output.read_text(encoding="utf-8"))
+    # The editor's own marker stays; five more are ours.
+    assert len(track(written, 1)["markers"]) == 6
     contents = output.read_bytes()
     invoke("apply", [*paths, output], "EEXIST")
     assert output.read_bytes() == contents
