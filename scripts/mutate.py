@@ -117,7 +117,7 @@ FAULTS = [
                "    Some((start, stop)) => Some({ start, stop: stop - 1L, })")),
     Fault("the shot limit is one past",
           Edit(OTIO, "if children.length() > 20000 {", "if children.length() > 20001 {"),
-          Edit(TIMELINE, "if placed.length() > 20000 {", "if placed.length() > 20001 {")),
+          Edit(TIMELINE, "if children > 20000 {", "if children > 20001 {")),
     # Resolution and carry.
     Fault("an annotation transfers with a piece still unresolved",
           Edit(RESOLVE, "if proposed.length() == report.pieces.length() {",
