@@ -2,7 +2,7 @@
 
 **项目名称**　MoonReConform · 视频重剪审阅意见迁移与核对  
 **团队账号**　123123213weqw  
-**当前版本**　0.10.1，已发布到 mooncakes：`123123213weqw/moon_reconform`，Apache-2.0  
+**当前版本**　0.10.2，已发布到 mooncakes：`123123213weqw/moon_reconform`，Apache-2.0  
 **交付形式**　MoonBit 库、Node.js 命令行、MoonBit 写的预言机、变异器与战役程序，以及经形式化证明的内核包  
 **代码仓库**　[GitHub 上的 MoonReConform](https://github.com/123123213weqw/moon-reconform)
 

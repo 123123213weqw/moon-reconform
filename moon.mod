@@ -1,6 +1,6 @@
 name = "123123213weqw/moon_reconform"
 
-version = "0.10.1"
+version = "0.10.2"
 
 license = "Apache-2.0"
 

@@ -2,6 +2,16 @@
 
 本文件记录项目的显著改动，格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.10.2] - 2026-11-30
+
+### 修正
+
+- 说清被关掉的子项上的效果不读：它不渲染，所以 `LinearTimeWarp.1` 这类效果也不会改变什么；`effects_wbtest.mbt` 钉住这一点，README 与 `docs/proposal.md` 补上例外。
+
+### 验证
+
+- 四后端 54/46 个测试全过；`scripts/verify.py --otio-samples` 全过（39 条样例轨道可读、3 条被拒）。库的行为没有变化。
+
 ## [0.10.1] - 2026-11-29
 
 ### 修正
