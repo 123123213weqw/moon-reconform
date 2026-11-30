@@ -63,4 +63,18 @@ test "a plain effect is read, and an effect that changes timing is refused" {
     j_track([j_carrying(j_clip(url, 0L, 10L, rate), [Json("Effect.1")])], []),
   )
   assert_eq(j_message(odd), "track child 0.effects[0]: expected an object")
+  // A shot the cut turned off is not rendered, so its effects are not read
+  // either; the shot is still reported as disabled.
+  let off = object(
+    j_carrying(j_clip(url, 0L, 10L, rate), [j_effect("LinearTimeWarp.1")]),
+    "clip",
+  ).copy()
+  off["enabled"] = Json::boolean(false)
+  let muted = j_timeline(j_track([Json::object(off)], []))
+  let cut = read_otio(muted, track_index=0, fps=rate)
+  assert_eq(cut.duration(), 10L)
+  assert_eq(
+    j_kinds(plan(cut, cut, [j_note("t", "a turned-off warp", 0, 10)])[0]),
+    ["disabled"],
+  )
 }
