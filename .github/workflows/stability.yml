@@ -1,0 +1,72 @@
+name: Stability
+
+on:
+  schedule:
+    - cron: "0 18 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [native, wasm-gc, js]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: hustcer/setup-moonbit@87e2bdf5cf20d3b6f5c5f266a8a513f503bb5b76
+        with:
+          version: '1.0.0-rc1+3c0520448'
+          core-version: '1.0.0-rc1+3c0520448'
+      - run: moon version --all
+      - run: moon update
+      - run: moon check --target ${{ matrix.target }} --deny-warn
+      - name: The same tests three times
+        shell: bash
+        run: |
+          set -euo pipefail
+          want=46
+          if [ "${{ matrix.target }}" = js ]; then want=54; fi
+          for round in 1 2 3; do
+            moon test --target ${{ matrix.target }} --deny-warn | tee /tmp/tests-$round.log >/dev/null
+            grep -q "Total tests: $want, passed: $want, failed: 0" /tmp/tests-$round.log
+          done
+      - name: The same campaign twice, and the same counts
+        shell: bash
+        run: |
+          set -euo pipefail
+          norm() { sed -E 's/ in [0-9]+ ms//'; }
+          moon run cmd/campaign --target ${{ matrix.target }} --deny-warn -- 500000 8000000 | norm > reviews-a.txt
+          moon run cmd/campaign --target ${{ matrix.target }} --deny-warn -- 500000 8000000 | norm > reviews-b.txt
+          diff reviews-a.txt reviews-b.txt
+          grep -q "failures 0" reviews-a.txt
+          moon run cmd/campaign --target ${{ matrix.target }} --deny-warn -- mutate 200000 8000000 | norm > mutations-a.txt
+          moon run cmd/campaign --target ${{ matrix.target }} --deny-warn -- mutate 200000 8000000 | norm > mutations-b.txt
+          diff mutations-a.txt mutations-b.txt
+          grep -q "failures 0" mutations-a.txt
+
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: hustcer/setup-moonbit@87e2bdf5cf20d3b6f5c5f266a8a513f503bb5b76
+        with:
+          version: '1.0.0-rc1+3c0520448'
+          core-version: '1.0.0-rc1+3c0520448'
+      - run: moon version --all
+      - run: moon update
+      - run: python scripts/fuzz.py --count 5000 --tokens 1000 --pairs 1000 --seed 424242 --workers 4
